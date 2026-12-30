@@ -1,7 +1,13 @@
-import mongoose from "mongoose";
+﻿import mongoose from "mongoose";
+import * as dns from "node:dns";
 
 const connectDB = async (): Promise<void> => {
   try {
+    // Local development DNS workaround
+    if (process.env.NODE_ENV !== "production") {
+      dns.setServers(["8.8.8.8", "8.8.4.4"]);
+    }
+
     const mongoUri = process.env.MONGODB_URI;
 
     if (!mongoUri) {
@@ -9,6 +15,7 @@ const connectDB = async (): Promise<void> => {
     }
 
     await mongoose.connect(mongoUri);
+
     console.log("MongoDB connected successfully");
   } catch (error) {
     console.error("MongoDB connection failed:", error);
