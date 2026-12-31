@@ -18,6 +18,44 @@ const getUserId = (value: string | string[] | undefined): string | undefined => 
   return Array.isArray(value) ? value[0] : value;
 };
 
+
+// Get registered buyers for admin management
+router.get(
+  "/buyers",
+  verifyToken,
+  verifyAdmin,
+  async (_req, res) => {
+    try {
+      const users = getUsersCollection();
+
+      const buyers = await users.find(
+        { role: "user" },
+        {
+          projection: {
+            name: 1,
+            email: 1,
+            role: 1,
+            createdAt: 1
+          }
+        }
+      ).sort({ createdAt: -1 }).limit(100).toArray();
+
+      res.status(200).json({
+        success: true,
+        total: buyers.length,
+        data: buyers
+      });
+    } catch (error) {
+      console.error("Buyer list error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to retrieve buyers."
+      });
+    }
+  }
+);
+
 // Get pending operators
 router.get(
   "/operators/pending",
@@ -170,3 +208,4 @@ router.patch(
 );
 
 export default router;
+
