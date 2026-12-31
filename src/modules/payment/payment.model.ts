@@ -1,4 +1,4 @@
-﻿import mongoose, { Schema, Document } from "mongoose";
+import mongoose, { Schema, Document } from "mongoose";
 
 export type PaymentStatus =
   | "pending"
@@ -56,6 +56,17 @@ const paymentSchema = new Schema<IPayment>(
     }
   },
   { timestamps: true }
+);
+
+paymentSchema.index(
+  { orderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ["pending", "processing"] }
+    },
+    name: "one_active_payment_per_order"
+  }
 );
 
 const Payment = mongoose.model<IPayment>("Payment", paymentSchema);

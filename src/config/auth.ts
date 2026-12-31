@@ -1,4 +1,4 @@
-﻿import { betterAuth } from "better-auth";
+import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
 import mongoose from "mongoose";
@@ -22,6 +22,9 @@ export const createAuth = () => {
   return betterAuth({
     baseURL,
     secret,
+    trustedOrigins: [
+      process.env.CLIENT_URL || "http://localhost:3000"
+    ],
 
     database: mongodbAdapter(database, {
       client: mongoose.connection.getClient()

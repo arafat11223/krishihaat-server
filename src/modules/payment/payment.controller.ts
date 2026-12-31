@@ -1,11 +1,10 @@
-﻿import type { Request, Response } from "express";
+import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import Payment from "./payment.model.js";
 import { AuthenticatedRequest } from "../../middlewares/auth.middleware.js";
 import {
   initiateBuyerPayment,
-  validateAndCompletePayment,
-  markPaymentFailed
+  validateAndCompletePayment
 } from "./payment.service.js";
 
 const getBuyerId = (req: Request) =>
@@ -81,6 +80,14 @@ export const initiatePayment = async (req: Request, res: Response) => {
         ? error.message
         : "Payment initiation failed.";
 
+    if (message === "PAYMENT_ALREADY_INITIATED") {
+      res.status(409).json({
+        success: false,
+        message: "A payment session is already active for this order."
+      });
+      return;
+    }
+
     const clientErrors = [
       "INVALID_ORDER_ID",
       "ORDER_NOT_AVAILABLE",
@@ -136,23 +143,13 @@ export const paymentSuccess = async (req: Request, res: Response) => {
   await processSuccessCallback(req, res);
 };
 
-export const paymentFail = async (req: Request, res: Response) => {
-  const transactionId = String(req.body?.tran_id || "");
-
-  if (transactionId) {
-    await markPaymentFailed(transactionId).catch(() => undefined);
-  }
-
+export const paymentFail = async (_req: Request, res: Response) => {
+  // Do not trust an unverified failure callback to modify payment records.
   res.redirect(`${getClientUrl()}/payment/fail`);
 };
 
-export const paymentCancel = async (req: Request, res: Response) => {
-  const transactionId = String(req.body?.tran_id || "");
-
-  if (transactionId) {
-    await markPaymentFailed(transactionId).catch(() => undefined);
-  }
-
+export const paymentCancel = async (_req: Request, res: Response) => {
+  // Do not trust an unverified cancellation callback to modify payment records.
   res.redirect(`${getClientUrl()}/payment/cancel`);
 };
 
@@ -179,13 +176,12 @@ export const paymentIpn = async (req: Request, res: Response) => {
       gatewayStatus === "FAILED" ||
       gatewayStatus === "CANCELLED"
     ) {
-      if (transactionId) {
-        await markPaymentFailed(transactionId);
-      }
-
+      // A failure notification alone is not sufficient proof.
+      // Keep the payment unchanged until a trusted verification mechanism exists.
       res.status(200).json({
         success: true,
-        message: "Payment failure notification received."
+        message: "Failure notification received; payment state was not changed.",
+        transactionId: transactionId || undefined
       });
       return;
     }
@@ -201,6 +197,3 @@ export const paymentIpn = async (req: Request, res: Response) => {
     });
   }
 };
-
-
-

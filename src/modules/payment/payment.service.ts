@@ -1,4 +1,4 @@
-﻿import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import Payment from "./payment.model.js";
 import Order from "../order/order.model.js";
@@ -48,15 +48,40 @@ export const initiateBuyerPayment = async (
   }
 
   const { storeId, storePassword } = getCredentials();
+
+  const activePayment = await Payment.findOne({
+    orderId: order._id,
+    status: { $in: ["pending", "processing"] }
+  }).lean();
+
+  if (activePayment) {
+    throw new Error("PAYMENT_ALREADY_INITIATED");
+  }
+
   const transactionId = `KH_${randomUUID().replace(/-/g, "")}`;
 
-  const payment = await Payment.create({
-    orderId: order._id,
-    transactionId,
-    amount: order.totalAmount,
-    currency: "BDT",
-    status: "pending"
-  });
+  let payment;
+
+  try {
+    payment = await Payment.create({
+      orderId: order._id,
+      transactionId,
+      amount: order.totalAmount,
+      currency: "BDT",
+      status: "pending"
+    });
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === 11000
+    ) {
+      throw new Error("PAYMENT_ALREADY_INITIATED");
+    }
+
+    throw error;
+  }
 
   const serverUrl = process.env.BETTER_AUTH_URL || "http://localhost:5000";
   const form = new URLSearchParams({
@@ -122,10 +147,28 @@ export const initiateBuyerPayment = async (
       gatewayUrl: result.GatewayPageURL
     };
   } catch (error) {
-    await Payment.updateOne(
-      { _id: payment._id, status: "pending" },
-      { $set: { status: "failed" } }
-    );
+    try {
+      await Payment.updateOne(
+        { _id: payment._id, status: "pending" },
+        {
+          $set: {
+            status: "failed",
+            gatewayData: {
+              sessionCreated: false,
+              failureReason: error instanceof Error
+                ? error.message
+                : "Unknown gateway error"
+            }
+          }
+        }
+      );
+    } catch (updateError) {
+      console.error(
+        "Failed to update payment after gateway error:",
+        updateError
+      );
+    }
+
     throw error;
   }
 };
@@ -338,4 +381,3 @@ export const markPaymentFailed = async (transactionId: string) => {
 
   return payment;
 };
-
