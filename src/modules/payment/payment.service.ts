@@ -25,6 +25,48 @@ interface CustomerInfo {
   email: string;
 }
 
+
+const queryTransactionById = async (transactionId: string) => {
+  const { storeId, storePassword } = getCredentials();
+
+  const queryUrl = new URL(
+    `${getGatewayBaseUrl()}/validator/api/merchantTransIDvalidationAPI.php`
+  );
+
+  queryUrl.searchParams.set("tran_id", transactionId);
+  queryUrl.searchParams.set("store_id", storeId);
+  queryUrl.searchParams.set("store_passwd", storePassword);
+  queryUrl.searchParams.set("v", "1");
+  queryUrl.searchParams.set("format", "json");
+
+  const response = await fetch(queryUrl, {
+    method: "GET",
+    signal: AbortSignal.timeout(30000)
+  });
+
+  if (!response.ok) {
+    throw new Error("PAYMENT_STATUS_QUERY_UNAVAILABLE");
+  }
+
+  const result = await response.json() as {
+    APIConnect?: string;
+    element?: Array<Record<string, unknown>>;
+  };
+
+  if (result.APIConnect !== "DONE") {
+    throw new Error("PAYMENT_STATUS_QUERY_UNAVAILABLE");
+  }
+
+  const matches = (result.element || []).filter(
+    (item) => item.tran_id === transactionId
+  );
+
+  if (matches.length === 0) {
+    throw new Error("PAYMENT_STATUS_UNCONFIRMED");
+  }
+
+  return matches;
+};
 export const initiateBuyerPayment = async (
   orderId: string,
   buyerId: string,
@@ -52,10 +94,77 @@ export const initiateBuyerPayment = async (
   const activePayment = await Payment.findOne({
     orderId: order._id,
     status: { $in: ["pending", "processing"] }
-  }).lean();
+  });
 
   if (activePayment) {
-    throw new Error("PAYMENT_ALREADY_INITIATED");
+    if (activePayment.status === "processing") {
+      throw new Error("PAYMENT_ALREADY_INITIATED");
+    }
+
+    const gatewayResults = await queryTransactionById(
+      activePayment.transactionId
+    );
+
+    const validResult = gatewayResults.find(
+      (item) => item.status === "VALID" || item.status === "VALIDATED"
+    );
+
+    if (validResult) {
+      if (typeof validResult.val_id !== "string" || !validResult.val_id) {
+        throw new Error("PAYMENT_STATUS_UNCONFIRMED");
+      }
+
+      await validateAndCompletePayment(
+        activePayment.transactionId,
+        validResult.val_id
+      );
+
+      throw new Error("ORDER_NOT_AVAILABLE");
+    }
+
+    const allFailed = gatewayResults.every(
+      (item) => item.status === "FAILED"
+    );
+
+    if (!allFailed) {
+      throw new Error("PAYMENT_ALREADY_INITIATED");
+    }
+
+    const allAmountsMatch = gatewayResults.every(
+      (item) =>
+        Number.isFinite(Number(item.amount)) &&
+        Number(item.amount).toFixed(2) ===
+          activePayment.amount.toFixed(2)
+    );
+
+    const allCurrenciesMatch = gatewayResults.every(
+      (item) =>
+        item.currency_type === "BDT" &&
+        (item.currency === undefined || item.currency === "BDT")
+    );
+
+    if (!allAmountsMatch || !allCurrenciesMatch) {
+      throw new Error("PAYMENT_STATUS_UNCONFIRMED");
+    }
+
+    const failedPayment = await Payment.updateOne(
+      {
+        _id: activePayment._id,
+        status: "pending"
+      },
+      {
+        $set: {
+          status: "failed",
+          gatewayData: {
+            transactionQuery: gatewayResults
+          }
+        }
+      }
+    );
+
+    if (failedPayment.modifiedCount !== 1) {
+      throw new Error("PAYMENT_ALREADY_INITIATED");
+    }
   }
 
   const transactionId = `KH_${randomUUID().replace(/-/g, "")}`;
@@ -185,7 +294,11 @@ export const validateAndCompletePayment = async (
     return { status: "already_processed" };
   }
 
-  if (payment.status !== "pending") {
+  if (payment.status === "refund_pending" || payment.status === "refunded") {
+    return { status: payment.status };
+  }
+
+  if (payment.status !== "pending" && payment.status !== "failed") {
     return { status: payment.status };
   }
 
@@ -205,7 +318,9 @@ export const validateAndCompletePayment = async (
     signal: AbortSignal.timeout(30000)
   });
 
-  if (!response.ok) throw new Error("PAYMENT_VALIDATION_UNAVAILABLE");
+  if (!response.ok) {
+    throw new Error("PAYMENT_VALIDATION_UNAVAILABLE");
+  }
 
   const result = await response.json() as Record<string, unknown>;
 
@@ -224,17 +339,37 @@ export const validateAndCompletePayment = async (
     result.currency === "BDT" &&
     result.currency_type === "BDT";
 
-  const validValidationId = result.val_id === validationId;
-
   if (
     !validStatus ||
     result.tran_id !== transactionId ||
-    !validValidationId ||
+    result.val_id !== validationId ||
     !validAmount ||
     !validCurrencyAmount ||
     !validCurrency
   ) {
     throw new Error("PAYMENT_VALIDATION_FAILED");
+  }
+
+  // A delayed success for a payment already marked failed
+  // must be refunded, never used to deduct inventory.
+  if (payment.status === "failed") {
+    const refundedPayment = await Payment.findOneAndUpdate(
+      { _id: payment._id, status: "failed" },
+      {
+        $set: {
+          status: "refund_pending",
+          gatewayData: result
+        }
+      },
+      { new: true }
+    );
+
+    if (refundedPayment) {
+      return { status: "refund_pending" };
+    }
+
+    const latest = await Payment.findById(payment._id);
+    return { status: latest?.status || "already_processed" };
   }
 
   const session = await mongoose.startSession();
@@ -243,8 +378,142 @@ export const validateAndCompletePayment = async (
     let outcome = "processing";
 
     await session.withTransaction(async () => {
+      const currentPayment = await Payment.findById(payment._id).session(session);
+
+      if (!currentPayment) {
+        throw new Error("PAYMENT_NOT_FOUND");
+      }
+
+      if (currentPayment.status === "validated") {
+        outcome = "already_processed";
+        return;
+      }
+
+      if (
+        currentPayment.status === "refund_pending" ||
+        currentPayment.status === "refunded"
+      ) {
+        outcome = currentPayment.status;
+        return;
+      }
+
+      if (currentPayment.status === "failed") {
+        await Payment.updateOne(
+          { _id: payment._id, status: "failed" },
+          {
+            $set: {
+              status: "refund_pending",
+              gatewayData: result
+            }
+          },
+          { session }
+        );
+
+        outcome = "refund_pending";
+        return;
+      }
+
+      if (currentPayment.status !== "pending") {
+        outcome = currentPayment.status;
+        return;
+      }
+
+      const order = await Order.findById(payment.orderId).session(session);
+
+      if (!order) {
+        await Payment.updateOne(
+          { _id: payment._id, status: currentPayment.status },
+          {
+            $set: {
+              status: "refund_pending",
+              gatewayData: result
+            }
+          },
+          { session }
+        );
+
+        outcome = "refund_pending";
+        return;
+      }
+
+      // Never deduct stock twice for an already-paid order.
+      if (
+        order.paymentStatus === "paid" ||
+        order.status === "confirmed" ||
+        order.status === "dispatched" ||
+        order.status === "delivered"
+      ) {
+        await Payment.updateOne(
+          { _id: payment._id, status: currentPayment.status },
+          {
+            $set: {
+              status: "refund_pending",
+              gatewayData: result
+            }
+          },
+          { session }
+        );
+
+        outcome = "refund_pending";
+        return;
+      }
+
+      // A different active payment takes priority.
+      const otherActivePayment = await Payment.findOne({
+        orderId: payment.orderId,
+        _id: { $ne: payment._id },
+        status: { $in: ["pending", "processing"] }
+      }).session(session);
+
+      if (otherActivePayment) {
+        await Payment.updateOne(
+          { _id: payment._id, status: currentPayment.status },
+          {
+            $set: {
+              status: "refund_pending",
+              gatewayData: result
+            }
+          },
+          { session }
+        );
+
+        outcome = "refund_pending";
+        return;
+      }
+
+      if (
+        order.status !== "pending" ||
+        order.paymentStatus !== "pending"
+      ) {
+        await Payment.updateOne(
+          { _id: payment._id, status: currentPayment.status },
+          {
+            $set: {
+              status: "refund_pending",
+              gatewayData: result
+            }
+          },
+          { session }
+        );
+
+        if (order.paymentStatus === "pending") {
+          await Order.updateOne(
+            { _id: order._id, paymentStatus: "pending" },
+            { $set: { paymentStatus: "refund_pending" } },
+            { session }
+          );
+        }
+
+        outcome = "refund_pending";
+        return;
+      }
+
+      // Claim this transaction before changing inventory.
       const claimedPayment = await Payment.findOneAndUpdate(
-        { _id: payment._id, status: "pending" },
+        {
+          _id: payment._id,
+          status: currentPayment.status
+        },
         {
           $set: {
             status: "processing",
@@ -256,41 +525,28 @@ export const validateAndCompletePayment = async (
 
       if (!claimedPayment) {
         const latest = await Payment.findById(payment._id).session(session);
-        outcome = latest?.status || "already_processed";
-        return;
-      }
 
-      const order = await Order.findById(payment.orderId).session(session);
-
-      if (
-        !order ||
-        order.status !== "pending" ||
-        order.paymentStatus !== "pending"
-      ) {
-        await Payment.updateOne(
-          { _id: payment._id },
-          { $set: { status: "refund_pending" } },
-          { session }
-        );
-
-        if (order) {
-          await Order.updateOne(
-            { _id: order._id },
+        if (latest?.status === "failed") {
+          await Payment.updateOne(
+            { _id: payment._id, status: "failed" },
             {
               $set: {
-                status: "cancelled",
-                paymentStatus: "refund_pending"
+                status: "refund_pending",
+                gatewayData: result
               }
             },
             { session }
           );
+
+          outcome = "refund_pending";
+        } else {
+          outcome = latest?.status || "already_processed";
         }
 
-        outcome = "refund_pending";
         return;
       }
 
-      // Atomic conditional stock deduction: prevents overselling.
+      // Atomic conditional stock deduction.
       const updatedBatch = await Batch.findOneAndUpdate(
         {
           _id: order.batchId,
@@ -308,7 +564,7 @@ export const validateAndCompletePayment = async (
 
       if (!updatedBatch) {
         await Order.updateOne(
-          { _id: order._id },
+          { _id: order._id, paymentStatus: "pending" },
           {
             $set: {
               status: "cancelled",
@@ -319,7 +575,7 @@ export const validateAndCompletePayment = async (
         );
 
         await Payment.updateOne(
-          { _id: payment._id },
+          { _id: payment._id, status: "processing" },
           { $set: { status: "refund_pending" } },
           { session }
         );
@@ -337,7 +593,7 @@ export const validateAndCompletePayment = async (
       }
 
       await Order.updateOne(
-        { _id: order._id },
+        { _id: order._id, paymentStatus: "pending" },
         {
           $set: {
             status: "confirmed",
@@ -348,7 +604,7 @@ export const validateAndCompletePayment = async (
       );
 
       await Payment.updateOne(
-        { _id: payment._id },
+        { _id: payment._id, status: "processing" },
         { $set: { status: "validated" } },
         { session }
       );
@@ -361,7 +617,6 @@ export const validateAndCompletePayment = async (
     await session.endSession();
   }
 };
-
 export const markPaymentFailed = async (transactionId: string) => {
   const payment = await Payment.findOneAndUpdate(
     { transactionId, status: "pending" },
