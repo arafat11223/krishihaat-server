@@ -19,12 +19,25 @@ export const createAuth = () => {
   const baseURL =
     process.env.BETTER_AUTH_URL || "http://localhost:5000";
 
+  const isProduction = process.env.NODE_ENV === "production";
+
   return betterAuth({
     baseURL,
     secret,
     trustedOrigins: [
       process.env.CLIENT_URL || "http://localhost:3000"
     ],
+
+    advanced: {
+      crossOriginCookies: {
+        enabled: isProduction
+      },
+      defaultCookieAttributes: {
+        sameSite: isProduction ? "none" : "lax",
+        secure: isProduction,
+        httpOnly: true
+      }
+    },
 
     database: mongodbAdapter(database, {
       client: mongoose.connection.getClient()
