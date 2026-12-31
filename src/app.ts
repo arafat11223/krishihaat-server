@@ -27,7 +27,7 @@ export const createApp = (
   app.all("/api/auth/*splat", toNodeHandler(auth));
 
   app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+  app.use(express.urlencoded({ extended: true }));
 
   app.get("/", (_req: Request, res: Response) => {
     res.status(200).json({
@@ -62,8 +62,7 @@ app.use(express.urlencoded({ extended: true }));
   app.use("/api/crops", cropRoutes);
   app.use("/api/batches", batchRoutes);
   app.use("/api/orders", orderRoutes);
-app.use("/api/payments", paymentRoutes);
+  app.use("/api/payments", paymentRoutes);
 
   return app;
 };
-
