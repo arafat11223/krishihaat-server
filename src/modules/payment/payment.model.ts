@@ -2,6 +2,7 @@
 
 export type PaymentStatus =
   | "pending"
+  | "processing"
   | "validated"
   | "failed"
   | "refund_pending"
@@ -40,7 +41,14 @@ const paymentSchema = new Schema<IPayment>(
     },
     status: {
       type: String,
-      enum: ["pending", "validated", "failed", "refund_pending", "refunded"],
+      enum: [
+        "pending",
+        "processing",
+        "validated",
+        "failed",
+        "refund_pending",
+        "refunded"
+      ],
       default: "pending"
     },
     gatewayData: {
