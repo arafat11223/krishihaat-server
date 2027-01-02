@@ -1,19 +1,9 @@
-﻿import Crop from "../crop/crop.model.js";
+import Crop from "../crop/crop.model.js";
 import Batch from "../batch/batch.model.js";
 
-const MODEL = "gemini-3.8-flash";
-
 export const askHarvestAssistant = async (question: string) => {
-  const apiKey = process.env.GEMINI_API_KEY;
-
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY_MISSING");
-  }
-
   const [crops, batches] = await Promise.all([
-    Crop.find({ isActive: true })
-      .select("name category description")
-      .lean(),
+    Crop.find({ isActive: true }).select("name category").lean(),
     Batch.find({
       status: "open",
       availableKg: { $gt: 0 }
@@ -21,82 +11,97 @@ export const askHarvestAssistant = async (question: string) => {
       .populate("cropId", "name category")
       .select("title cropId district harvestDate availableKg pricePerKg minimumOrderKg")
       .sort({ harvestDate: 1 })
-      .limit(30)
+      .limit(100)
       .lean()
   ]);
 
-  const marketplaceContext = {
-    activeCrops: crops,
-    availableBatches: batches.map((batch: any) => ({
-      title: batch.title,
-      crop: batch.cropId?.name || "Unknown",
-      district: batch.district,
-      harvestDate: batch.harvestDate,
-      availableKg: batch.availableKg,
-      pricePerKg: batch.pricePerKg,
-      minimumOrderKg: batch.minimumOrderKg
-    }))
-  };
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{
-            text: [
-              "You are KrishiHaat Harvest Assistant for a Bangladesh agricultural marketplace.",
-              "Answer clearly and helpfully. Prefer Bangla when the user writes Bangla and English when the user writes English.",
-              "Use the supplied marketplace data for crop and batch availability, prices, districts, and quantities.",
-              "Never invent a crop, batch, price, stock quantity, or harvest date.",
-              "If requested information is not present, clearly say it is unavailable in the current marketplace data.",
-              "You may provide general agricultural information, but distinguish general guidance from verified marketplace data.",
-              "Keep answers concise and practical."
-            ].join(" ")
-          }]
-        },
-        contents: [{
-          role: "user",
-          parts: [{
-            text: `Marketplace data:\n${JSON.stringify(marketplaceContext)}\n\nUser question:\n${question}`
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 800
-        }
-      }),
-      signal: AbortSignal.timeout(30000)
-    }
+  const normalized = question.toLowerCase().trim();
+  const availableBatches = batches.filter(
+    (batch: any) => batch.cropId?.name
   );
 
-  if (!response.ok) {
-    const errorBody = await response.text();
-    console.error("Gemini API error:", response.status, errorBody);
-    throw new Error("GEMINI_API_REQUEST_FAILED");
+  const availableCropNames = [
+    ...new Set(availableBatches.map((batch: any) => batch.cropId.name))
+  ];
+
+  const matchedCrop = crops.find((crop) =>
+    normalized.includes(crop.name.toLowerCase())
+  );
+
+  const districts = [
+    ...new Set(availableBatches.map((batch: any) => batch.district))
+  ];
+
+  const matchedDistrict = districts.find((district) =>
+    normalized.includes(district.toLowerCase())
+  );
+
+  const matchedBatches = availableBatches.filter((batch: any) =>
+    (!matchedCrop || batch.cropId?.name === matchedCrop.name) &&
+    (!matchedDistrict || batch.district === matchedDistrict)
+  );
+
+  const formatBatch = (batch: any) => [
+    `Batch: ${batch.title}`,
+    `Crop: ${batch.cropId.name}`,
+    `District: ${batch.district}`,
+    `Price: BDT ${batch.pricePerKg}/kg`,
+    `Available stock: ${batch.availableKg} kg`,
+    `Minimum order: ${batch.minimumOrderKg} kg`,
+    `Harvest date: ${new Date(batch.harvestDate).toLocaleDateString("en-GB")}`
+  ].join("\n");
+
+  if (
+    normalized.includes("available crop") ||
+    normalized.includes("which crop") ||
+    normalized.includes("crop list")
+  ) {
+    return availableCropNames.length
+      ? `Currently available crops:\n${availableCropNames.map((name) => `- ${name}`).join("\n")}\n\nTotal available batches: ${availableBatches.length}`
+      : "No crops currently have available batches.";
   }
 
-  const result = await response.json() as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{ text?: string }>;
-      };
-    }>;
-  };
-
-  const answer = result.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text || "")
-    .join("")
-    .trim();
-
-  if (!answer) {
-    throw new Error("EMPTY_AI_RESPONSE");
+  if (
+    normalized.includes("district") ||
+    normalized.includes("where")
+  ) {
+    return districts.length
+      ? `Districts with available batches:\n${districts.map((name) => `- ${name}`).join("\n")}`
+      : "No districts currently have available batches.";
   }
 
-  return answer;
+  if (matchedCrop || matchedDistrict) {
+    return matchedBatches.length
+      ? `Marketplace results (${matchedBatches.length}):\n\n${matchedBatches.slice(0, 10).map(formatBatch).join("\n\n--------------------\n\n")}`
+      : "No available batches match your search.";
+  }
+
+  if (
+    normalized.includes("price") ||
+    normalized.includes("cost") ||
+    normalized.includes("stock") ||
+    normalized.includes("batch") ||
+    normalized.includes("available")
+  ) {
+    return matchedBatches.length
+      ? `Available harvest batches:\n\n${matchedBatches.slice(0, 10).map(formatBatch).join("\n\n--------------------\n\n")}`
+      : "No available harvest batches were found.";
+  }
+
+  return [
+    "Welcome to KrishiHaat Harvest Assistant!",
+    "",
+    "I can show real marketplace information:",
+    "- Available crops",
+    "- Crop prices per kg",
+    "- Available stock",
+    "- Harvest batches",
+    "- District-wise availability",
+    "",
+    "Try asking:",
+    "- What crops are currently available?",
+    "- Show Potato batches",
+    "- What is the price of Rice?",
+    "- Which districts have available batches?"
+  ].join("\n");
 };
