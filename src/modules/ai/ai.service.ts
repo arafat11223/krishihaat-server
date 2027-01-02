@@ -1,4 +1,4 @@
-import Crop from "../crop/crop.model.js";
+﻿import Crop from "../crop/crop.model.js";
 import Batch from "../batch/batch.model.js";
 
 export const askHarvestAssistant = async (question: string) => {
@@ -53,6 +53,8 @@ export const askHarvestAssistant = async (question: string) => {
 
   if (
     normalized.includes("available crop") ||
+    normalized.includes("what crops") ||
+    normalized.includes("crops are") ||
     normalized.includes("which crop") ||
     normalized.includes("crop list")
   ) {
@@ -105,3 +107,4 @@ export const askHarvestAssistant = async (question: string) => {
     "- Which districts have available batches?"
   ].join("\n");
 };
+
