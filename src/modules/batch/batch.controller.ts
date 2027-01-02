@@ -1,4 +1,4 @@
-﻿import type { Request, Response } from "express";
+import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import {
   getOpenBatches,
@@ -8,16 +8,65 @@ import {
 } from "./batch.service.js";
 import type { AuthenticatedRequest } from "../../middlewares/auth.middleware.js";
 
-export const listBatches = async (_req: Request, res: Response) => {
+export const listBatches = async (req: Request, res: Response) => {
   try {
-    const batches = await getOpenBatches();
+    const parsedPage = Number(req.query.page);
+    const page = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const limit = 9;
+
+    const search = String(req.query.search || "").trim();
+    const district = String(req.query.district || "").trim();
+    const cropId = req.query.cropId ? String(req.query.cropId) : undefined;
+    const sort = String(req.query.sort || "newest");
+
+    const minPrice = req.query.minPrice !== undefined
+      ? Number(req.query.minPrice)
+      : undefined;
+
+    const maxPrice = req.query.maxPrice !== undefined
+      ? Number(req.query.maxPrice)
+      : undefined;
+
+    if (
+      (minPrice !== undefined && (!Number.isFinite(minPrice) || minPrice < 0)) ||
+      (maxPrice !== undefined && (!Number.isFinite(maxPrice) || maxPrice < 0)) ||
+      (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid price range."
+      });
+      return;
+    }
+
+    const result = await getOpenBatches({
+      search,
+      district,
+      cropId,
+      minPrice,
+      maxPrice,
+      sort,
+      page,
+      limit
+    });
 
     res.status(200).json({
       success: true,
-      total: batches.length,
-      data: batches
+      total: result.total,
+      page: result.page,
+      limit: result.limit,
+      totalPages: result.totalPages,
+      data: result.batches
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "INVALID_CROP_ID") {
+      res.status(400).json({
+        success: false,
+        message: "Invalid crop ID."
+      });
+      return;
+    }
+
     console.error("Batch listing error:", error);
     res.status(500).json({
       success: false,
@@ -25,7 +74,6 @@ export const listBatches = async (_req: Request, res: Response) => {
     });
   }
 };
-
 export const listMyBatches = async (req: Request, res: Response) => {
   try {
     const user = (req as AuthenticatedRequest).authUser;
