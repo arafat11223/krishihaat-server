@@ -1,5 +1,7 @@
 ﻿import type { Request, Response, NextFunction, RequestHandler } from "express";
+import mongoose from "mongoose";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import type { JWTPayload } from "jose";
 
 export interface AuthenticatedRequest extends Request {
   authUser?: {
@@ -41,34 +43,70 @@ export const verifyToken: RequestHandler = async (
     return;
   }
 
+  let payload: JWTPayload;
+
   try {
-    const { payload } = await jwtVerify(token, JWKS, {
+    ({ payload } = await jwtVerify(token, JWKS, {
       issuer: baseURL,
       audience: baseURL
+    }));
+  } catch {
+    res.status(401).json({
+      success: false,
+      message: "Invalid or expired token."
     });
+    return;
+  }
 
-    if (
-      typeof payload.sub !== "string" ||
-      typeof payload.role !== "string"
-    ) {
+  if (
+    typeof payload.sub !== "string" ||
+    !mongoose.isValidObjectId(payload.sub)
+  ) {
+    res.status(401).json({
+      success: false,
+      message: "Invalid token payload."
+    });
+    return;
+  }
+
+  try {
+    const database = mongoose.connection.db;
+
+    if (!database) {
+      res.status(500).json({
+        success: false,
+        message: "Authentication service is temporarily unavailable."
+      });
+      return;
+    }
+
+    // Read current role and verification status from MongoDB.
+    const user = await database.collection("user").findOne(
+      { _id: new mongoose.Types.ObjectId(payload.sub) },
+      { projection: { role: 1, operatorVerified: 1 } }
+    );
+
+    if (!user || typeof user.role !== "string") {
       res.status(401).json({
         success: false,
-        message: "Invalid token payload."
+        message: "User account is not available."
       });
       return;
     }
 
     (req as AuthenticatedRequest).authUser = {
       id: payload.sub,
-      role: payload.role,
-      operatorVerified: payload.operatorVerified === true
+      role: user.role,
+      operatorVerified: user.operatorVerified === true
     };
 
     next();
-  } catch {
-    res.status(401).json({
+  } catch (error) {
+    console.error("Authentication user lookup failed:", error);
+
+    res.status(500).json({
       success: false,
-      message: "Invalid or expired token."
+      message: "Authentication service is temporarily unavailable."
     });
   }
 };
@@ -98,15 +136,20 @@ const requireRole = (role: string): RequestHandler => {
 };
 
 export const verifyUser = requireRole("user");
+export const verifyAdmin = requireRole("admin");
 
-export const verifyOperator: RequestHandler = (
-  req,
-  res,
-  next
-) => {
+export const verifyOperator: RequestHandler = (req, res, next) => {
   const user = (req as AuthenticatedRequest).authUser;
 
-  if (!user || user.role !== "operator") {
+  if (!user) {
+    res.status(401).json({
+      success: false,
+      message: "Unauthorized."
+    });
+    return;
+  }
+
+  if (user.role !== "operator") {
     res.status(403).json({
       success: false,
       message: "Operator access required."
@@ -124,5 +167,3 @@ export const verifyOperator: RequestHandler = (
 
   next();
 };
-
-export const verifyAdmin = requireRole("admin");
