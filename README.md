@@ -1,97 +1,107 @@
 # KrishiHaat Server
 
-Backend API for KrishiHaat, a farm-to-home harvest pre-order platform connecting buyers with verified farmer groups in Bangladesh.
+Backend REST API for the KrishiHaat farm-to-home harvest pre-order platform.
 
-## Live Application
-
-- Frontend: https://krishihaat-client-blush.vercel.app
-- Backend API: https://krishihaat-server-ux2l.onrender.com
-- Health Check: https://krishihaat-server-ux2l.onrender.com/health
+## Live API
+https://krishihaat-server-ux2l.onrender.com
 
 ## Technology
-
-- Node.js and Express 5
+- Node.js and Express
 - TypeScript
 - MongoDB and Mongoose
 - Better Auth and JWT
-- Zod validation
-- CORS and dotenv
-- SSLCommerz Sandbox integration
+- SSLCommerz payment gateway
 
 ## Features
 
-- Buyer, operator and admin authentication
-- Role-based API authorization
-- Crop management
-- Harvest batch creation and management
-- Buyer order management
-- Payment initiation and validation
-- Stock management
-- Operator verification and admin management
-- Database seeding and admin bootstrap scripts
+### Authentication and Authorization
+- JWT token verification.
+- Role-based access for buyers, operators and admins.
+- Operator verification middleware.
+
+### Harvest Batches
+- Create, update and manage batches.
+- Search, filter, sort and paginate batches.
+- Retrieve batch details and operator information.
+- Validate harvest availability and minimum order quantity.
+
+### Orders
+- Create buyer pre-orders.
+- Retrieve buyer order history.
+- Filter orders by status.
+- Retrieve orders belonging to an operator's batches.
+
+### Payments
+- SSLCommerz sandbox payment initiation.
+- Payment success, failure and cancellation callbacks.
+- Transaction validation before confirming payment.
+- Payment history for buyers.
+- Atomic stock updates to prevent overselling.
+
+### Admin
+- Dashboard statistics and revenue aggregation.
+- Manage users and operator verification.
+- Crop management.
+- All-batch listing and filtering.
+- Payment transaction listing and status filtering.
+
+### Harvest Assistant
+- Database-powered assistant for crop and batch information.
+- Provides available crop and harvest batch information.
 
 ## Project Structure
-
-- `src/config` — Database and authentication configuration
-- `src/middlewares` — Authentication and authorization middleware
-- `src/modules/crop` — Crop APIs
-- `src/modules/batch` — Harvest batch APIs
-- `src/modules/order` — Order APIs
-- `src/modules/payment` — Payment APIs
-- `src/modules/user` — User APIs
-- `src/scripts` — Database seed and admin bootstrap scripts
+- `src/config` - Database and application configuration.
+- `src/middlewares` - Authentication and authorization.
+- `src/modules/admin` - Admin APIs.
+- `src/modules/ai` - Harvest assistant.
+- `src/modules/batch` - Harvest batch APIs.
+- `src/modules/crop` - Crop management.
+- `src/modules/order` - Order management.
+- `src/modules/payment` - Payment processing.
+- `src/scripts` - Administrative and seed scripts.
 
 ## Requirements
-
 - Node.js 20 or later
 - npm
 - MongoDB database
 
 ## Installation
+Run `npm install`.
 
-```bash
-npm install
-```
-
-Copy `.env.example` to `.env` and configure the required environment variables.
+Create `.env` using `.env.example` and configure the required environment variables.
 
 ## Environment Variables
+- `PORT`
+- `CLIENT_URL`
+- `MONGODB_URI`
+- `BETTER_AUTH_URL`
+- `BETTER_AUTH_SECRET`
+- `SSLCOMMERZ_STORE_ID`
+- `SSLCOMMERZ_STORE_PASSWORD`
+- `SSLCOMMERZ_IS_LIVE`
 
-| Variable | Description |
-|---|---|
-| PORT | Backend server port |
-| CLIENT_URL | Frontend application URL |
-| MONGODB_URI | MongoDB connection string |
-| BETTER_AUTH_URL | Backend authentication URL |
-| BETTER_AUTH_SECRET | Authentication secret |
-| SSLCOMMERZ_STORE_ID | SSLCommerz sandbox store ID |
-| SSLCOMMERZ_STORE_PASSWORD | SSLCommerz sandbox password |
-| SSLCOMMERZ_IS_LIVE | Payment environment setting |
+Keep all credentials private. Use sandbox mode for payment testing.
 
-## Available Scripts
+## Development
+Run `npm run dev`.
 
-```bash
-npm run dev
-npm run build
-npm start
-npm run seed
-npm run admin:bootstrap
-```
+## Build
+Run `npm run build`.
 
-## Payment Configuration
+## Production
+Run `npm start`.
 
-Configure SSLCommerz sandbox credentials in the backend environment before testing payment integration. Never expose payment credentials in frontend code.
+## Admin Bootstrap
+Run `npm run admin:bootstrap`.
 
-## Security
+## Seed
+Run `npm run seed` only when database seeding is intended.
 
-- Keep `.env` out of Git.
-- Store production secrets in deployment environment variables.
-- Do not expose authentication or payment secrets publicly.
+## Testing Note
+An automated test suite is not currently configured. The `npm test` script is a placeholder.
 
-## GitHub Repository
-
+## GitHub
 https://github.com/arafat11223/krishihaat-server
 
-## Deployment
-
-https://krishihaat-server-ux2l.onrender.com
+## Frontend
+https://krishihaat-client-blush.vercel.app
