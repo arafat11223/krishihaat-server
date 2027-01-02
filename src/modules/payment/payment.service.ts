@@ -592,7 +592,7 @@ export const validateAndCompletePayment = async (
         );
       }
 
-      await Order.updateOne(
+      const confirmedOrder = await Order.updateOne(
         { _id: order._id, paymentStatus: "pending" },
         {
           $set: {
@@ -603,11 +603,19 @@ export const validateAndCompletePayment = async (
         { session }
       );
 
-      await Payment.updateOne(
+      if (confirmedOrder.matchedCount !== 1) {
+        throw new Error("ORDER_CONFIRMATION_CONFLICT");
+      }
+
+      const validatedPayment = await Payment.updateOne(
         { _id: payment._id, status: "processing" },
         { $set: { status: "validated" } },
         { session }
       );
+
+      if (validatedPayment.matchedCount !== 1) {
+        throw new Error("PAYMENT_VALIDATION_CONFLICT");
+      }
 
       outcome = "validated";
     });
