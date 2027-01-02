@@ -12,6 +12,7 @@ import cropRoutes from "./modules/crop/crop.routes.js";
 import batchRoutes from "./modules/batch/batch.routes.js";
 import orderRoutes from "./modules/order/order.routes.js";
 import paymentRoutes from "./modules/payment/payment.routes.js";
+import aiRoutes from "./modules/ai/ai.routes.js";
 
 export const createApp = (
   auth: ReturnType<typeof createAuth>
@@ -63,6 +64,9 @@ export const createApp = (
   app.use("/api/batches", batchRoutes);
   app.use("/api/orders", orderRoutes);
   app.use("/api/payments", paymentRoutes);
+  app.use("/api/ai", aiRoutes);
 
   return app;
 };
+
+
