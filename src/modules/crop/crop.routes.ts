@@ -1,4 +1,4 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 import {
   verifyToken,
   verifyAdmin
@@ -6,6 +6,7 @@ import {
 
 import {
   listCrops,
+  listAllCropsForAdmin,
   addCrop,
   editCrop,
   removeCrop
@@ -13,6 +14,8 @@ import {
 
 const router = Router();
 
+// Admin: Get all crops, including inactive crops
+router.get("/admin", verifyToken, verifyAdmin, listAllCropsForAdmin);
 // Public: Get active crops
 router.get("/", listCrops);
 

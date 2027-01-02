@@ -1,4 +1,4 @@
-﻿import express, { Request, Response } from "express";
+import express, { Request, Response } from "express";
 import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
 import type { createAuth } from "./config/auth.js";
@@ -8,6 +8,7 @@ import {
 } from "./middlewares/auth.middleware.js";
 
 import userRoutes from "./modules/user/user.routes.js";
+import adminRoutes from "./modules/admin/admin.routes.js";
 import cropRoutes from "./modules/crop/crop.routes.js";
 import batchRoutes from "./modules/batch/batch.routes.js";
 import orderRoutes from "./modules/order/order.routes.js";
@@ -60,6 +61,7 @@ export const createApp = (
   );
 
   app.use("/api/admin", userRoutes);
+app.use("/api/admin", adminRoutes);
   app.use("/api/crops", cropRoutes);
   app.use("/api/batches", batchRoutes);
   app.use("/api/orders", orderRoutes);
@@ -68,5 +70,3 @@ export const createApp = (
 
   return app;
 };
-
-

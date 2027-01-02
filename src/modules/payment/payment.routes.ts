@@ -1,6 +1,7 @@
 ﻿import { Router } from "express";
 import {
   initiatePayment,
+  listMyPayments,
   paymentSuccess,
   paymentFail,
   paymentCancel,
@@ -13,12 +14,9 @@ import {
 
 const router = Router();
 
-router.post(
-  "/:orderId/initiate",
-  verifyToken,
-  verifyUser,
-  initiatePayment
-);
+router.get("/mine", verifyToken, verifyUser, listMyPayments);
+
+router.post("/:orderId/initiate", verifyToken, verifyUser, initiatePayment);
 
 router.post("/success", paymentSuccess);
 router.post("/fail", paymentFail);

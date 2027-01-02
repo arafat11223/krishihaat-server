@@ -1,10 +1,12 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import Payment from "./payment.model.js";
+import Order from "../order/order.model.js";
 import { AuthenticatedRequest } from "../../middlewares/auth.middleware.js";
 import {
   initiateBuyerPayment,
-  validateAndCompletePayment
+  validateAndCompletePayment,
+  verifyAndMarkPaymentFailed
 } from "./payment.service.js";
 
 const getBuyerId = (req: Request) =>
@@ -13,6 +15,42 @@ const getBuyerId = (req: Request) =>
 const getClientUrl = () =>
   process.env.CLIENT_URL || "http://localhost:3000";
 
+
+export const listMyPayments = async (req: Request, res: Response) => {
+  try {
+    const buyerId = getBuyerId(req);
+
+    if (!buyerId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required."
+      });
+      return;
+    }
+
+    const orders = await Order.find({ buyerId }).select("_id").lean();
+    const orderIds = orders.map((order) => order._id);
+
+    const payments = orderIds.length
+      ? await Payment.find({ orderId: { $in: orderIds } })
+          .select("_id orderId transactionId amount currency status createdAt updatedAt")
+          .sort({ createdAt: -1 })
+          .lean()
+      : [];
+
+    res.status(200).json({
+      success: true,
+      total: payments.length,
+      data: payments
+    });
+  } catch (error) {
+    console.error("Payment history error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to retrieve payment history."
+    });
+  }
+};
 export const initiatePayment = async (req: Request, res: Response) => {
   try {
     const buyerId = getBuyerId(req);
@@ -143,14 +181,32 @@ export const paymentSuccess = async (req: Request, res: Response) => {
   await processSuccessCallback(req, res);
 };
 
-export const paymentFail = async (_req: Request, res: Response) => {
-  // Do not trust an unverified failure callback to modify payment records.
-  res.redirect(`${getClientUrl()}/payment/fail`);
+const processFailureCallback = async (
+  req: Request,
+  res: Response,
+  destination: "fail" | "cancel"
+) => {
+  const transactionId = String(
+    req.body?.tran_id || req.query?.tran_id || ""
+  );
+
+  try {
+    if (transactionId) {
+      await verifyAndMarkPaymentFailed(transactionId);
+    }
+  } catch (error) {
+    console.error("Payment failure verification error:", error);
+  }
+
+  res.redirect(`${getClientUrl()}/payment/${destination}`);
 };
 
-export const paymentCancel = async (_req: Request, res: Response) => {
-  // Do not trust an unverified cancellation callback to modify payment records.
-  res.redirect(`${getClientUrl()}/payment/cancel`);
+export const paymentFail = async (req: Request, res: Response) => {
+  await processFailureCallback(req, res, "fail");
+};
+
+export const paymentCancel = async (req: Request, res: Response) => {
+  await processFailureCallback(req, res, "cancel");
 };
 
 export const paymentIpn = async (req: Request, res: Response) => {

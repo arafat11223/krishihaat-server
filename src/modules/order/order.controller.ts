@@ -1,7 +1,8 @@
 ﻿import type { Request, Response } from "express";
 import {
   createBuyerOrder,
-  getBuyerOrders
+  getBuyerOrders,
+  getOperatorBatchOrders
 } from "./order.service.js";
 import type { AuthenticatedRequest } from "../../middlewares/auth.middleware.js";
 
@@ -100,7 +101,28 @@ export const listMyOrders = async (req: Request, res: Response) => {
       return;
     }
 
-    const orders = await getBuyerOrders(user.id);
+    const requestedStatus = req.query.status;
+    const allowedStatuses = [
+      "pending", "confirmed", "dispatched",
+      "delivered", "cancelled"
+    ];
+
+    if (
+      requestedStatus !== undefined &&
+      (typeof requestedStatus !== "string" ||
+       !allowedStatuses.includes(requestedStatus))
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid order status filter."
+      });
+      return;
+    }
+
+    const orders = await getBuyerOrders(
+      user.id,
+      typeof requestedStatus === "string" ? requestedStatus : undefined
+    );
 
     res.status(200).json({
       success: true,
@@ -113,6 +135,38 @@ export const listMyOrders = async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       message: "Failed to retrieve your orders."
+    });
+  }
+};
+
+
+export const listOperatorBatchOrders = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const user = (req as AuthenticatedRequest).authUser;
+
+    if (!user) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required."
+      });
+      return;
+    }
+
+    const orders = await getOperatorBatchOrders(user.id);
+
+    res.status(200).json({
+      success: true,
+      total: orders.length,
+      data: orders
+    });
+  } catch (error) {
+    console.error("Operator batch orders error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to retrieve batch orders."
     });
   }
 };

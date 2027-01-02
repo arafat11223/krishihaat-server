@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 import {
   getActiveCrops,
+  getAllCropsForAdmin,
   createCrop,
   updateCrop,
   deactivateCrop
@@ -201,6 +202,25 @@ export const removeCrop = async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       message: "Failed to deactivate crop."
+    });
+  }
+};
+
+
+export const listAllCropsForAdmin = async (_req: Request, res: Response) => {
+  try {
+    const crops = await getAllCropsForAdmin();
+
+    res.status(200).json({
+      success: true,
+      total: crops.length,
+      data: crops
+    });
+  } catch (error) {
+    console.error("Admin crop listing error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to retrieve crops."
     });
   }
 };

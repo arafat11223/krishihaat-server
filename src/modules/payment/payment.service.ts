@@ -625,22 +625,61 @@ export const validateAndCompletePayment = async (
     await session.endSession();
   }
 };
-export const markPaymentFailed = async (transactionId: string) => {
-  const payment = await Payment.findOneAndUpdate(
-    { transactionId, status: "pending" },
+export const verifyAndMarkPaymentFailed = async (transactionId: string) => {
+  if (!transactionId) return false;
+
+  const payment = await Payment.findOne({ transactionId });
+
+  if (!payment) return false;
+
+  if (payment.status === "failed") return true;
+
+  if (payment.status !== "pending") return false;
+
+  // Never trust the browser callback alone.
+  // Verify the transaction directly with SSLCommerz.
+  const gatewayResults = await queryTransactionById(transactionId);
+
+  const verifiedFailure = gatewayResults.find((item) => {
+    const failedStatus =
+      item.status === "FAILED" || item.status === "CANCELLED";
+
+    const validAmount =
+      Number.isFinite(Number(item.amount)) &&
+      Number(item.amount).toFixed(2) === payment.amount.toFixed(2);
+
+    const validCurrency =
+      item.currency_type === "BDT" &&
+      (item.currency === undefined || item.currency === "BDT");
+
+    return (
+      item.tran_id === transactionId &&
+      failedStatus &&
+      validAmount &&
+      validCurrency
+    );
+  });
+
+  if (!verifiedFailure) return false;
+
+  const failedPayment = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: "pending" },
     { $set: { status: "failed" } },
     { new: true }
   );
 
-  if (payment) {
-    await Order.updateOne(
-      {
-        _id: payment.orderId,
-        paymentStatus: "pending"
-      },
-      { $set: { paymentStatus: "failed" } }
-    );
+  if (!failedPayment) {
+    const latest = await Payment.findById(payment._id);
+    return latest?.status === "failed";
   }
 
-  return payment;
+  await Order.updateOne(
+    {
+      _id: payment.orderId,
+      paymentStatus: "pending"
+    },
+    { $set: { paymentStatus: "failed" } }
+  );
+
+  return true;
 };

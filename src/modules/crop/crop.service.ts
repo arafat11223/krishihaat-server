@@ -31,3 +31,8 @@ export const deactivateCrop = async (cropId: string) => {
     { new: true }
   );
 };
+
+
+export const getAllCropsForAdmin = async () => {
+  return Crop.find({}).sort({ name: 1 });
+};
