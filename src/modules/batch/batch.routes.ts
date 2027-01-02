@@ -1,4 +1,4 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 import {
   verifyToken,
   verifyOperator
@@ -6,6 +6,7 @@ import {
 
 import {
   listBatches,
+  getBatchDetails,
   listMyBatches,
   addBatch,
   updateBatchStatus
@@ -13,16 +14,12 @@ import {
 
 const router = Router();
 
-// Public: Browse open batches
 router.get("/", listBatches);
-
-// Verified operator: Own batches
 router.get("/mine", verifyToken, verifyOperator, listMyBatches);
+router.get("/:batchId", getBatchDetails);
 
-// Verified operator: Create batch
 router.post("/", verifyToken, verifyOperator, addBatch);
 
-// Verified operator: Update own batch status
 router.patch(
   "/:batchId/status",
   verifyToken,

@@ -1,7 +1,8 @@
-import type { Request, Response } from "express";
+﻿import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import {
   getOpenBatches,
+  getBatchById,
   getOperatorBatches,
   createBatch,
   changeBatchStatus
@@ -74,6 +75,44 @@ export const listBatches = async (req: Request, res: Response) => {
     });
   }
 };
+
+export const getBatchDetails = async (req: Request, res: Response) => {
+  try {
+    const batchId = Array.isArray(req.params.batchId)
+      ? req.params.batchId[0]
+      : req.params.batchId;
+
+    if (!batchId || !mongoose.isValidObjectId(batchId)) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid batch ID."
+      });
+      return;
+    }
+
+    const batch = await getBatchById(batchId);
+
+    if (!batch) {
+      res.status(404).json({
+        success: false,
+        message: "Harvest batch not found."
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      data: batch
+    });
+  } catch (error) {
+    console.error("Batch details error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to retrieve batch details."
+    });
+  }
+};
+
 export const listMyBatches = async (req: Request, res: Response) => {
   try {
     const user = (req as AuthenticatedRequest).authUser;
@@ -285,3 +324,4 @@ export const updateBatchStatus = async (req: Request, res: Response) => {
     });
   }
 };
+

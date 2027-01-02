@@ -147,3 +147,43 @@ export const changeBatchStatus = async (
 
   return { data: currentBatch };
 };
+
+
+export const getBatchById = async (batchId: string) => {
+  if (!mongoose.isValidObjectId(batchId)) {
+    throw new Error("INVALID_BATCH_ID");
+  }
+
+  const batch = await Batch.findById(batchId)
+    .populate("cropId", "name category image");
+
+  if (!batch) return null;
+
+  const operatorId = String(batch.operatorId);
+  const operatorQuery: Record<string, unknown>[] = [
+    { id: operatorId }
+  ];
+
+  if (mongoose.isValidObjectId(operatorId)) {
+    operatorQuery.push({
+      _id: new mongoose.Types.ObjectId(operatorId)
+    });
+  }
+
+  const operator = await mongoose.connection
+    .collection("user")
+    .findOne(
+      { $or: operatorQuery },
+      { projection: { name: 1 } }
+    );
+
+  return {
+    ...batch.toObject(),
+    operator: {
+      name:
+        typeof operator?.name === "string" && operator.name.trim()
+          ? operator.name
+          : "Verified Operator"
+    }
+  };
+};

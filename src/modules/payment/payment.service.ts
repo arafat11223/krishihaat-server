@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+﻿import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import Payment from "./payment.model.js";
 import Order from "../order/order.model.js";
@@ -80,7 +80,7 @@ export const initiateBuyerPayment = async (
     _id: orderId,
     buyerId,
     status: "pending",
-    paymentStatus: "pending"
+    paymentStatus: { $in: ["pending", "failed"] }
   });
 
   if (!order) throw new Error("ORDER_NOT_AVAILABLE");
@@ -164,6 +164,25 @@ export const initiateBuyerPayment = async (
 
     if (failedPayment.modifiedCount !== 1) {
       throw new Error("PAYMENT_ALREADY_INITIATED");
+    }
+  }
+
+  // Allow retry only after the previous payment is no longer active.
+  if (order.paymentStatus === "failed") {
+    const resetOrder = await Order.updateOne(
+      {
+        _id: order._id,
+        buyerId,
+        status: "pending",
+        paymentStatus: "failed"
+      },
+      {
+        $set: { paymentStatus: "pending" }
+      }
+    );
+
+    if (resetOrder.modifiedCount !== 1) {
+      throw new Error("ORDER_NOT_AVAILABLE");
     }
   }
 
@@ -683,3 +702,4 @@ export const verifyAndMarkPaymentFailed = async (transactionId: string) => {
 
   return true;
 };
+
